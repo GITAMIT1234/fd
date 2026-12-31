@@ -1,12 +1,10 @@
 
-
 streamlit
 pandas
 numpy
 openpyxl
-requests
-websocket-client
-git+https://github.com/rongardF/tvdatafeed.git
+tvdatafeed-enhanced==2.2.1
+
 
 
 
