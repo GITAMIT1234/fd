@@ -4,10 +4,11 @@ import pandas as pd
 from datetime import datetime
 from tvDatafeed import TvDatafeed, Interval
 from io import BytesIO
+import websocket
 
-# ------------------------------------------------
+# --------------------------------------------------
 # PAGE CONFIGURATION
-# ------------------------------------------------
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="TradingView Data Downloader",
@@ -16,65 +17,100 @@ st.set_page_config(
 )
 
 st.title("📊 TradingView Data Downloader")
-st.caption("1500 Daily Trading Bars with Volume")
+st.caption("Download 1500 Daily Bars with Volume")
 
-# ------------------------------------------------
-# SESSION INITIALIZATION
-# ------------------------------------------------
+# --------------------------------------------------
+# SESSION STATE
+# --------------------------------------------------
 
 if "tv" not in st.session_state:
     st.session_state.tv = None
 
-# ------------------------------------------------
-# 1. LOGIN SECTION
-# ------------------------------------------------
+# --------------------------------------------------
+# LOGIN SECTION
+# --------------------------------------------------
 
-st.subheader("1. TradingView Login")
+st.subheader("TradingView Login")
 
 username = st.text_input(
-    "Enter TradingView Username/Email"
+    "Enter TradingView Username/Email",
+    key="tv_username"
 )
 
 password = st.text_input(
     "Enter TradingView Password",
-    type="password"
+    type="password",
+    key="tv_password"
 )
 
-if st.button("Login"):
+if st.button("Login", key="tradingview_login"):
 
-    try:
-        # ORIGINAL LOGIN METHOD PRESERVED
-        st.session_state.tv = TvDatafeed(
-            username,
-            password
-        )
+    st.info("Login button clicked. Starting connection...")
 
-        st.success("Login initialized successfully!")
+    if not username or not password:
 
-    except Exception as e:
+        st.warning("Please enter username and password.")
 
-        st.session_state.tv = None
+    else:
 
-        st.error(f"Login failed: {e}")
+        try:
 
-# ------------------------------------------------
-# 2. SYMBOL INPUT
-# ------------------------------------------------
+            st.write("Step 1: Checking WebSocket library...")
 
-st.divider()
+            st.write(
+                "WebSocket version:",
+                websocket.__version__
+            )
 
-st.subheader("2. Select Stocks")
+            st.write("Step 2: Initializing TradingView...")
+
+            # Original login method retained
+            tv = TvDatafeed(username, password)
+
+            st.session_state.tv = tv
+
+            st.success(
+                "TvDatafeed object initialized successfully."
+            )
+
+            st.info(
+                "Actual TradingView authentication will be "
+                "tested when historical data is requested."
+            )
+
+        except Exception as e:
+
+            st.session_state.tv = None
+
+            st.error("Login initialization failed.")
+
+            st.exception(e)
+
+# --------------------------------------------------
+# LOGIN STATUS
+# --------------------------------------------------
+
+if st.session_state.tv is not None:
+    st.success("TradingView connection object is available.")
+else:
+    st.warning("TradingView connection is not initialized.")
+
+# --------------------------------------------------
+# SYMBOL INPUT
+# --------------------------------------------------
+
+st.subheader("Stock Selection")
 
 symbols_input = st.text_area(
     "Enter stock symbols (comma separated):",
     "RELIANCE, TCS, INFY"
 )
 
-symbols = list(dict.fromkeys(
+symbols = [
     s.strip().upper()
     for s in symbols_input.split(",")
     if s.strip()
-))
+]
 
 exchange = st.selectbox(
     "Select Exchange",
@@ -82,23 +118,19 @@ exchange = st.selectbox(
     index=0
 )
 
-# ------------------------------------------------
-# 3. FETCH AND DOWNLOAD DATA
-# ------------------------------------------------
-
-st.divider()
-
-st.subheader("3. Download Historical Data")
+# --------------------------------------------------
+# FETCH DATA
+# --------------------------------------------------
 
 if st.button("Download Data (1500 Days)"):
 
     if st.session_state.tv is None:
 
-        st.error("Please login first!")
+        st.error("Please initialize TradingView login first.")
 
     elif not symbols:
 
-        st.warning("Please enter stock symbols.")
+        st.warning("Please enter at least one stock symbol.")
 
     else:
 
@@ -112,14 +144,13 @@ if st.button("Download Data (1500 Days)"):
 
         for i, symbol in enumerate(symbols, start=1):
 
-            status.info(
-                f"Fetching {symbol} ({i}/{len(symbols)})"
+            status.write(
+                f"Fetching data for {symbol}..."
             )
 
             try:
 
-                # ORIGINAL TRADINGVIEW DATA REQUEST PRESERVED
-
+                # Original historical data logic
                 df = tv.get_hist(
                     symbol=symbol,
                     exchange=exchange,
@@ -129,31 +160,29 @@ if st.button("Download Data (1500 Days)"):
 
                 if df is None or df.empty:
 
-                    failed_symbols.append(
-                        (symbol, "No historical data returned")
+                    st.warning(
+                        f"No data available for {symbol}"
                     )
+
+                    failed_symbols.append(symbol)
 
                 else:
 
-                    # Select OHLCV columns
-
                     df = df[
-                        ["open", "high", "low", "close", "volume"]
+                        [
+                            "open",
+                            "high",
+                            "low",
+                            "close",
+                            "volume"
+                        ]
                     ].copy()
-
-                    # Convert index into Date column
 
                     df.reset_index(inplace=True)
 
                     df.rename(
-                        columns={df.columns[0]: "Date"},
-                        inplace=True
-                    )
-
-                    # Rename market data columns
-
-                    df.rename(
                         columns={
+                            df.columns[0]: "Date",
                             "open": "Open",
                             "high": "High",
                             "low": "Low",
@@ -163,29 +192,29 @@ if st.button("Download Data (1500 Days)"):
                         inplace=True
                     )
 
-                    # Add stock symbol
-
                     df.insert(0, "Symbol", symbol)
 
                     all_data.append(df)
 
-                    st.write(
-                        f"✅ {symbol}: {len(df)} daily bars downloaded"
+                    st.success(
+                        f"{symbol}: {len(df)} records downloaded."
                     )
 
             except Exception as e:
 
-                failed_symbols.append(
-                    (symbol, str(e))
+                st.error(
+                    f"Error fetching {symbol}: {e}"
                 )
+
+                failed_symbols.append(symbol)
 
             progress.progress(i / len(symbols))
 
         status.empty()
 
-        # ------------------------------------------------
-        # 4. COMBINE RESULTS
-        # ------------------------------------------------
+        # --------------------------------------------------
+        # COMBINE DATA
+        # --------------------------------------------------
 
         if all_data:
 
@@ -194,20 +223,20 @@ if st.button("Download Data (1500 Days)"):
                 ignore_index=True
             )
 
-            st.success(
-                f"Successfully downloaded {len(final_df)} records."
-            )
+            st.subheader("Downloaded Stock Data")
 
-            st.subheader("Historical Data Preview")
+            st.write(
+                f"Total records: {len(final_df)}"
+            )
 
             st.dataframe(
                 final_df.head(100),
                 use_container_width=True
             )
 
-            # ------------------------------------------------
-            # 5. EXCEL DOWNLOAD
-            # ------------------------------------------------
+            # --------------------------------------------------
+            # EXCEL DOWNLOAD
+            # --------------------------------------------------
 
             buffer_xlsx = BytesIO()
 
@@ -222,53 +251,50 @@ if st.button("Download Data (1500 Days)"):
                     sheet_name="StockData"
                 )
 
-            filename_date = datetime.today().strftime("%Y-%m-%d")
+            buffer_xlsx.seek(0)
 
-            st.download_button(
-                label="📊 Download Excel (1500 Days)",
-                data=buffer_xlsx.getvalue(),
-                file_name=f"StockData_{filename_date}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            filename_xlsx = (
+                f"StockData_{datetime.today().strftime('%Y-%m-%d')}.xlsx"
             )
 
-            # ------------------------------------------------
-            # 6. CSV DOWNLOAD
-            # ------------------------------------------------
+            st.download_button(
+                label="📊 Download Excel",
+                data=buffer_xlsx.getvalue(),
+                file_name=filename_xlsx,
+                mime=(
+                    "application/vnd.openxmlformats-officedocument."
+                    "spreadsheetml.sheet"
+                )
+            )
+
+            # --------------------------------------------------
+            # CSV DOWNLOAD
+            # --------------------------------------------------
 
             csv_data = final_df.to_csv(
                 index=False
-            ).encode("utf-8-sig")
+            ).encode("utf-8")
+
+            filename_csv = (
+                f"StockData_{datetime.today().strftime('%Y-%m-%d')}.csv"
+            )
 
             st.download_button(
-                label="📄 Download CSV (1500 Days)",
+                label="📄 Download CSV",
                 data=csv_data,
-                file_name=f"StockData_{filename_date}.csv",
+                file_name=filename_csv,
                 mime="text/csv"
             )
 
         else:
 
             st.warning(
-                "No stock data available for download."
+                "No data available for download."
             )
-
-        # ------------------------------------------------
-        # 7. FAILED SYMBOL REPORT
-        # ------------------------------------------------
 
         if failed_symbols:
 
-            st.warning("Some symbols could not be downloaded.")
-
-            for symbol, error in failed_symbols:
-
-                with st.expander(f"Error: {symbol}"):
-
-                    st.write(error)
-
-st.divider()
-
-st.caption(
-    "Data source: TradingView via tvDatafeed."
-)
+            st.warning(
+                "Failed symbols: " + ", ".join(failed_symbols)
+            )
 
