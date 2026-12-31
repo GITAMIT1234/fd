@@ -1,10 +1,10 @@
+
 streamlit
 pandas
 numpy
 openpyxl
-requests
-websocket-client>=1.8.0
-tvdatafeed-enhanced==2.2.1
+tradingview-datafeed==2.1.1
+
 
 
 
