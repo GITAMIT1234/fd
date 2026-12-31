@@ -4,11 +4,10 @@ import pandas as pd
 from datetime import datetime
 from tvDatafeed import TvDatafeed, Interval
 from io import BytesIO
-import websocket
 
-# --------------------------------------------------
+# =========================================================
 # PAGE CONFIGURATION
-# --------------------------------------------------
+# =========================================================
 
 st.set_page_config(
     page_title="TradingView Data Downloader",
@@ -17,35 +16,34 @@ st.set_page_config(
 )
 
 st.title("📊 TradingView Data Downloader")
-st.caption("Download 1500 Daily Bars with Volume")
+st.caption("Download 1500 Daily Trading Bars with Volume")
 
-# --------------------------------------------------
+# =========================================================
 # SESSION STATE
-# --------------------------------------------------
+# =========================================================
 
 if "tv" not in st.session_state:
     st.session_state.tv = None
 
-# --------------------------------------------------
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+# =========================================================
 # LOGIN SECTION
-# --------------------------------------------------
+# =========================================================
 
-st.subheader("TradingView Login")
+st.sidebar.header("TradingView Login")
 
-username = st.text_input(
-    "Enter TradingView Username/Email",
-    key="tv_username"
+username = st.sidebar.text_input(
+    "TradingView Email"
 )
 
-password = st.text_input(
-    "Enter TradingView Password",
-    type="password",
-    key="tv_password"
+password = st.sidebar.text_input(
+    "TradingView Password",
+    type="password"
 )
 
-if st.button("Login", key="tradingview_login"):
-
-    st.info("Login button clicked. Starting connection...")
+if st.sidebar.button("Login"):
 
     if not username or not password:
 
@@ -55,49 +53,56 @@ if st.button("Login", key="tradingview_login"):
 
         try:
 
-            st.write("Step 1: Checking WebSocket library...")
-
-            st.write(
-                "WebSocket version:",
-                websocket.__version__
-            )
-
-            st.write("Step 2: Initializing TradingView...")
-
-            # Original login method retained
+            # Initialize TradingView
             tv = TvDatafeed(username, password)
 
-            st.session_state.tv = tv
-
-            st.success(
-                "TvDatafeed object initialized successfully."
+            # Test actual TradingView connection
+            test_data = tv.get_hist(
+                symbol="RELIANCE",
+                exchange="NSE",
+                interval=Interval.in_daily,
+                n_bars=2
             )
 
-            st.info(
-                "Actual TradingView authentication will be "
-                "tested when historical data is requested."
-            )
+            if test_data is not None and len(test_data) > 0:
+
+                st.session_state.tv = tv
+                st.session_state.logged_in = True
+
+                st.success(
+                    "✅ TradingView Login Successful"
+                )
+
+            else:
+
+                st.session_state.tv = None
+                st.session_state.logged_in = False
+
+                st.error(
+                    "❌ TradingView connection test failed. "
+                    "No RELIANCE data received."
+                )
 
         except Exception as e:
 
             st.session_state.tv = None
+            st.session_state.logged_in = False
 
-            st.error("Login initialization failed.")
+            st.error(
+                f"❌ TradingView Login Error: {e}"
+            )
 
-            st.exception(e)
-
-# --------------------------------------------------
+# =========================================================
 # LOGIN STATUS
-# --------------------------------------------------
+# =========================================================
 
-if st.session_state.tv is not None:
-    st.success("TradingView connection object is available.")
-else:
-    st.warning("TradingView connection is not initialized.")
+if st.session_state.logged_in:
 
-# --------------------------------------------------
+    st.success("✅ TradingView connection is active.")
+
+# =========================================================
 # SYMBOL INPUT
-# --------------------------------------------------
+# =========================================================
 
 st.subheader("Stock Selection")
 
@@ -118,15 +123,15 @@ exchange = st.selectbox(
     index=0
 )
 
-# --------------------------------------------------
-# FETCH DATA
-# --------------------------------------------------
+# =========================================================
+# FETCH AND DOWNLOAD DATA
+# =========================================================
 
 if st.button("Download Data (1500 Days)"):
 
-    if st.session_state.tv is None:
+    if not st.session_state.logged_in:
 
-        st.error("Please initialize TradingView login first.")
+        st.error("⚠️ Please login first.")
 
     elif not symbols:
 
@@ -140,17 +145,24 @@ if st.button("Download Data (1500 Days)"):
         failed_symbols = []
 
         progress = st.progress(0)
+
         status = st.empty()
+
+        total_symbols = len(symbols)
+
+        # =================================================
+        # FETCH DATA FOR EACH SYMBOL
+        # =================================================
 
         for i, symbol in enumerate(symbols, start=1):
 
             status.write(
-                f"Fetching data for {symbol}..."
+                f"Fetching {symbol} ({i}/{total_symbols})..."
             )
 
             try:
 
-                # Original historical data logic
+                # Fetch 1500 daily bars
                 df = tv.get_hist(
                     symbol=symbol,
                     exchange=exchange,
@@ -168,6 +180,7 @@ if st.button("Download Data (1500 Days)"):
 
                 else:
 
+                    # Select required columns
                     df = df[
                         [
                             "open",
@@ -178,6 +191,7 @@ if st.button("Download Data (1500 Days)"):
                         ]
                     ].copy()
 
+                    # Convert index into Date column
                     df.reset_index(inplace=True)
 
                     df.rename(
@@ -192,29 +206,36 @@ if st.button("Download Data (1500 Days)"):
                         inplace=True
                     )
 
-                    df.insert(0, "Symbol", symbol)
+                    # Insert symbol column
+                    df.insert(
+                        0,
+                        "Symbol",
+                        symbol
+                    )
 
                     all_data.append(df)
 
                     st.success(
-                        f"{symbol}: {len(df)} records downloaded."
+                        f"✅ {symbol}: {len(df)} bars downloaded."
                     )
 
             except Exception as e:
+
+                failed_symbols.append(symbol)
 
                 st.error(
                     f"Error fetching {symbol}: {e}"
                 )
 
-                failed_symbols.append(symbol)
-
-            progress.progress(i / len(symbols))
+            progress.progress(
+                i / total_symbols
+            )
 
         status.empty()
 
-        # --------------------------------------------------
-        # COMBINE DATA
-        # --------------------------------------------------
+        # =================================================
+        # COMBINE ALL DATA
+        # =================================================
 
         if all_data:
 
@@ -223,10 +244,10 @@ if st.button("Download Data (1500 Days)"):
                 ignore_index=True
             )
 
-            st.subheader("Downloaded Stock Data")
+            st.subheader("📋 Downloaded Stock Data")
 
             st.write(
-                f"Total records: {len(final_df)}"
+                f"Total records downloaded: {len(final_df):,}"
             )
 
             st.dataframe(
@@ -234,9 +255,9 @@ if st.button("Download Data (1500 Days)"):
                 use_container_width=True
             )
 
-            # --------------------------------------------------
+            # =================================================
             # EXCEL DOWNLOAD
-            # --------------------------------------------------
+            # =================================================
 
             buffer_xlsx = BytesIO()
 
@@ -258,7 +279,7 @@ if st.button("Download Data (1500 Days)"):
             )
 
             st.download_button(
-                label="📊 Download Excel",
+                label="📊 Download Excel (1500 Days)",
                 data=buffer_xlsx.getvalue(),
                 file_name=filename_xlsx,
                 mime=(
@@ -267,9 +288,9 @@ if st.button("Download Data (1500 Days)"):
                 )
             )
 
-            # --------------------------------------------------
+            # =================================================
             # CSV DOWNLOAD
-            # --------------------------------------------------
+            # =================================================
 
             csv_data = final_df.to_csv(
                 index=False
@@ -280,7 +301,7 @@ if st.button("Download Data (1500 Days)"):
             )
 
             st.download_button(
-                label="📄 Download CSV",
+                label="📄 Download CSV (1500 Days)",
                 data=csv_data,
                 file_name=filename_csv,
                 mime="text/csv"
@@ -292,9 +313,14 @@ if st.button("Download Data (1500 Days)"):
                 "No data available for download."
             )
 
+        # =================================================
+        # FAILED SYMBOL REPORT
+        # =================================================
+
         if failed_symbols:
 
             st.warning(
-                "Failed symbols: " + ", ".join(failed_symbols)
+                "Failed symbols: "
+                + ", ".join(failed_symbols)
             )
 
