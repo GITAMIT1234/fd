@@ -3,8 +3,8 @@ pandas
 numpy
 openpyxl
 requests
-websocket-client==1.8.0
-git+https://github.com/rongardF/tvdatafeed.git
+websocket-client>=1.8.0
+tvdatafeed-enhanced==2.2.1
 
 
 
